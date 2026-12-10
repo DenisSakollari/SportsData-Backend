@@ -1,142 +1,185 @@
-# SportsData — football feed resilience lab
-[![Backend CI](https://github.com/DenisSakollari/SportsData-Backend/actions/workflows/ci.yml/badge.svg)](https://github.com/DenisSakollari/SportsData-Backend/actions/workflows/ci.yml)
+# SportsData — Football Data Backend
 
-A C# / ASP.NET Core 10 portfolio project for a sports-data backend. It ingests football fixtures from API-Football and Football-Data.org, maps their formats into a canonical match model, fails over when a feed is unusable, persists snapshots in SQL Server, caches reads in Redis and exposes REST endpoints with an operations dashboard. Simulation mode works without an API subscription.
+[![Backend CI](https://github.com/DenisSakollari/SportsData-Backend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DenisSakollari/SportsData-Backend/actions/workflows/ci.yml)
 
-**Status:** implementation delivered as source code. The browser-only preview was exercised separately; the .NET build, xUnit suite and Docker/SQL/Redis integration must still be run locally or in the supplied GitHub Actions workflow. This is a portfolio implementation, not a production sportsbook or a claim of guaranteed real-time delivery.
+SportsData is a .NET 10 backend for collecting football fixtures from external APIs, normalizing provider-specific data and serving match snapshots through a REST API. The main focus is feed reliability: handling provider failures, differences in coverage and stale data without losing previously collected results.
 
-## Quick start (Windows — recommended)
+The project was built to explore backend engineering beyond enterprise workflow automation. The initial implementation and subsequent patches were developed with AI assistance. My work includes local deployment, API configuration, integration debugging, runtime verification and fixing a CI compilation error.
 
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/). Use Linux containers / WSL 2. Allocate at least 4 GB of memory to Docker if possible; SQL Server needs substantial RAM. Start Docker Desktop.
-2. Extract the ZIP and open the **SportsDataBackend** folder in VS Code. Open Terminal > New Terminal (PowerShell).
-3. Run:
+## Features
 
-```powershell
-Copy-Item .env.example .env
-# Optional: open .env and replace the local example SQL password with your own.
-docker compose up --build -d
-docker compose logs -f api
+- Primary and backup adapters for API-Football and Football-Data.org.
+- Canonical match identities, status normalization and input validation.
+- Automatic provider switching, request timeouts and circuit breaker logic.
+- Partial backup coverage with stale snapshot retention.
+- SQL Server persistence and Redis caching, with storage fallback on cache failure.
+- Background polling and REST endpoints with Swagger/OpenAPI.
+- Operations dashboard with provider health, latency, cache metrics and fixture filtering.
+- Deterministic simulation mode for testing without API credentials.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[API-Football] --> C[Ingestion worker]
+    B[Football-Data.org] --> C
+    C --> D[Validation and normalization]
+    D --> E[SQL Server]
+    E --> F[Redis snapshot cache]
+    E --> G[ASP.NET Core REST API]
+    F --> G
+    G --> H[Operations dashboard]
 ```
 
-4. Once the application starts and a poll completes, open **http://localhost:8080**. Press Ctrl+C to leave the log viewer; this does not stop containers. Open **http://localhost:8080/swagger** to exercise the actual REST API. The JSON schema is at `/openapi/v1.json`.
+The application uses a modular monolith with one ingestion writer. SQL Server is the persistent source of truth; Redis accelerates snapshot reads. The provider adapters are separated from normalization and storage, so upstream formats can change without changing the public API contract.
 
-No API key is required for simulation. The default Docker configuration runs **actual SQL Server and Redis**, with fictional sports data. The dashboard will identify the database and cache in use. The SQL port and Redis port are not published; the API is exposed only on localhost.
+| Component | Technology |
+| --- | --- |
+| Backend | C#, ASP.NET Core 10 |
+| Persistence | SQL Server, Entity Framework Core |
+| Cache | Redis |
+| Dashboard | HTML, CSS, JavaScript |
+| Testing | xUnit, Python HTTP smoke test |
+| Deployment | Docker, Docker Compose |
+| CI | GitHub Actions |
 
-Useful commands:
+## Getting started
+
+Prerequisites: Git and Docker Desktop (Linux containers; WSL 2 on Windows). SQL Server requires substantial memory; allocate at least 4 GB to Docker if possible.
+
+```powershell
+git clone https://github.com/DenisSakollari/SportsData-Backend.git
+cd SportsData-Backend
+Copy-Item .env.example .env
+docker compose up --build -d
+```
+
+The default configuration starts in simulation mode, with fictional fixtures and real SQL Server and Redis containers. No external API keys are required. Use a separate local development password in `.env` before first starting the database.
+
+| Interface | URL |
+| --- | --- |
+| Dashboard | http://localhost:8080 |
+| Swagger | http://localhost:8080/swagger |
+| Health check | http://localhost:8080/health |
+| OpenAPI | http://localhost:8080/openapi/v1.json |
 
 ```powershell
 docker compose ps
 docker compose logs --tail=100 api
-docker compose stop
-docker compose up -d
 docker compose down
 ```
 
-`docker compose down -v` additionally deletes the SQL volume and its match history. Only use it to intentionally reset local data (for example, after changing the SQL SA password). `scripts/start.ps1` is an optional wrapper; if Windows blocks scripts, use the manual commands above rather than changing system-wide execution policy.
+`docker compose down` stops the services without deleting the database volume. Adding `-v` deletes the volumes and stored match history. The API is bound to localhost; SQL Server and Redis ports are not published by default.
 
-## Try without Docker
+For local debugging without Docker, install the .NET 10 SDK and run `dotnet run --project src/SportsData.Api --urls http://localhost:8080`. This uses in-memory storage and cache by default, so it does not demonstrate persistent storage. `docs/preview.html` is a separate browser-only simulation, not a connected backend.
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). From the extracted project root:
+## Live data configuration
 
-```powershell
-dotnet restore SportsData.slnx
-dotnet run --project src/SportsData.Api --urls http://localhost:8080
-```
-
-This runs the C# backend with **in-memory storage and cache**. It is useful for debugging but data will be lost on restart. The Docker path is needed to demonstrate real SQL Server and Redis. Alternatively, open `docs/preview.html` directly in your browser for a standalone UI-only walkthrough. That preview has no backend connection, does not test .NET or a database, and uses simulated cache/storage metrics.
-
-## Demonstration script (2–3 minutes)
-
-1. Open the dashboard. Notice four fictional fixtures, the active primary feed, polling latency and cache statistics.
-2. Open Inter–Juventus to inspect the timeline. Click **Simulate Inter goal**; the score and event list update.
-3. Click **Disable primary**. The backup becomes active. Its differing provider ID and team spelling resolve to the same internal match ID.
-4. Click **Disable backup**. The feed becomes unavailable; the last stored live scores remain visible and are marked stale. New goals are not published while both feeds are down.
-5. Click **Restore primary**. Polling resumes; the dashboard reports recovery. Restore backup too.
-6. Open Swagger. Call `/api/matches/live`, `/api/providers/status`, `/api/matches/history`, and `/health`. Show the `isStale`, `freshnessVerified` and `eventsStale` fields.
-
-The simulation starts with a 67th-minute fictional match. Goal injection is deliberately capped at minute 89; restart the application to reset the simulated score. Simulated data is isolated from real data by mode-specific IDs/cache keys. Repeated calendar dates accumulate demonstration records in SQL.
-
-## Connect real providers
-
-- API-Football: https://www.api-football.com/ — create an account and copy the direct API-Sports key. Documentation: https://www.api-football.com/documentation-v3
-- Football-Data.org: https://www.football-data.org/ — create an account and copy your token. Documentation: https://docs.football-data.org/general/v4/match.html
-
-In your private `.env` (already ignored by Git):
+Obtain credentials from [API-Football](https://www.api-football.com/) and [Football-Data.org](https://www.football-data.org/). Update the following values in your private `.env` file while keeping your existing database password:
 
 ```dotenv
 FEED_MODE=Live
-API_FOOTBALL_KEY=your_key_here
-FOOTBALL_DATA_KEY=your_token_here
+API_FOOTBALL_KEY=your_api_key
+FOOTBALL_DATA_KEY=your_backup_token
 POLL_SECONDS=1800
 STALE_SECONDS=2100
-ENRICH_EVENTS=true
+ENRICH_EVENTS=false
 ```
 
-Restart with `docker compose up -d --force-recreate api`. At least one key is required; both are needed for true external-provider failover. Live mode never silently falls back to fictional data, and the demo write endpoints are not registered in live mode.
+```powershell
+docker compose up -d --force-recreate api
+docker compose logs --tail=100 api
+```
 
-The default live polling cadence is **30 minutes**, intentionally conservative. API-Football requests a UTC-day fixture list and optionally one batched detail request for up to 20 live/completed matches, so the default makes roughly 48–96 requests per day before restarts and exceptional retries. Check your actual plan and coverage; do not shorten the interval blindly. Football-Data.org may return delayed data and limited events depending on subscription. Set `ENRICH_EVENTS=false` to conserve calls, at the expense of timelines. A paid plan can support shorter polling, subject to its limits. Live results are near-real-time **only within the cadence and provider freshness**; no guarantee of upstream latency is made. Use simulation for a fast demo. Never commit keys or distribute licensed provider data without permission.
+The default live polling interval is 30 minutes. One primary request per poll is approximately 48 requests per day during continuous operation, excluding restarts and retries. Event enrichment can add a batched details request; enabling it increases usage. Check your provider's current quota and coverage before changing the interval.
 
-## Endpoints
+The primary adapter fetches fixtures for the current UTC day. The backup requests a bounded date range and may supply fewer competitions or delayed results. Live mode never substitutes fictional scores for real ones. Keep `.env` out of version control and use `.env.example` for shareable configuration.
 
-| Method | Path | Description |
+## Provider failover and data quality
+
+When a provider fails, the ingestion worker attempts the next available provider. The circuit breaker avoids repeated requests to an unhealthy feed. Real backup feeds are allowed to return partial coverage, including an empty successful response. Previously live fixtures that are not covered are retained and marked stale rather than shown as updated. If neither feed is usable, the API serves last-known snapshots where available.
+
+A successful HTTP response does not guarantee fresh upstream data. The API distinguishes the backend observation time from the provider's update timestamp using `isStale`, `freshnessVerified` and `eventsStale` fields. Missing provider timestamps are not invented.
+
+Simulation mode provides a repeatable way to demonstrate goal updates, provider outages, stale data and recovery. Its write endpoints are not registered in live mode.
+
+## REST API
+
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/api/system` | Active feed, provider health, cache counters, ingestion status |
-| GET | `/api/providers/status` | Request/failure counts, circuit state, latency, retry time |
-| GET | `/api/matches` | All stored fixtures for the selected mode |
-| GET | `/api/matches/live` | Live and half-time fixtures; 503 if no snapshot and feed unavailable |
-| GET | `/api/matches/{id}` | Canonical match detail and freshness |
-| GET | `/api/matches/{id}/events` | Timeline, availability, stale flag |
-| GET | `/api/matches/history?league=Serie%20A&page=1&pageSize=25` | Completed fixtures collected by this backend, paginated |
-| GET | `/api/leagues` | Configured competitions |
-| GET | `/health/live` | Process liveness |
+| GET | `/api/matches` | Collected fixtures for the selected mode |
+| GET | `/api/matches/live` | Live and half-time match snapshots |
+| GET | `/api/matches/{id}` | Match details and freshness |
+| GET | `/api/matches/{id}/events` | Timeline and event availability |
+| GET | `/api/matches/history?page=1&pageSize=25` | Paginated completed fixtures |
+| GET | `/api/leagues` | Available competitions |
+| GET | `/api/providers/status` | Provider health and circuit state |
+| GET | `/api/system` | Ingestion status and cache counters |
 | GET | `/health` | Storage/cache readiness and feed state |
-| GET | `/openapi/v1.json` | OpenAPI contract |
-| POST | `/api/demo/primary-down` | Simulation only: fail primary |
-| POST | `/api/demo/primary-up` | Simulation only: restore primary |
-| POST | `/api/demo/backup-down` | Simulation only: fail backup |
-| POST | `/api/demo/backup-up` | Simulation only: restore backup |
-| POST | `/api/demo/goal` | Simulation only: add fictional goal |
+| GET | `/health/live` | Process liveness |
 
-The canonical response is a `MatchView` containing `match` (the snapshot), `isStale`, `freshnessVerified`, `eventsStale`, `ageSeconds`. `observedAt` is the backend observation timestamp; `sourceUpdatedAt` is supplied only when the upstream provider exposes it. A newly fetched HTTP response is not necessarily fresh upstream data. The project never fabricates a missing source timestamp.
+The match response contains a canonical snapshot and its freshness metadata. See Swagger for the complete contract and simulation-only endpoints.
 
-## Tests and verification
+## Testing and verification
+
+With the .NET 10 SDK installed:
 
 ```powershell
 dotnet test SportsData.slnx
-# With Docker running and the simulation backend ready:
-python scripts/smoke.py http://localhost:8080
 ```
 
-The xUnit suite covers aliases and stable IDs, status mapping, validation, stale data, old update rejection, parser fixtures, rate-limit application errors, circuit recovery and an in-memory integration flow. `scripts/smoke.py` checks the real HTTP interface, failover, score updates, stale data, history and recovery. It changes simulation state, so run only against a demo environment. `.github/workflows/ci.yml` builds and tests the solution and then runs the SQL Server/Redis compose smoke test.
+With Docker running in simulation mode:
 
-## Repository structure
-
-```
-SportsDataBackend/
-  src/SportsData.Api/
-    Domain/           # Canonical model, validation, identity and freshness
-    Providers/        # API-Football, Football-Data.org, deterministic simulation
-    Infrastructure/   # EF Core SQL Server, Redis and in-memory alternatives
-    Services/         # Polling, failover, circuit breaker and observability
-    wwwroot/          # Responsive HTML/CSS/JS operations dashboard
-    Program.cs        # Dependency injection, OpenAPI, HTTP endpoints
-  tests/              # xUnit unit and in-memory integration tests
-  scripts/            # Local startup and HTTP smoke test
-  docs/               # Architecture, demo guide and standalone preview
-  compose.yaml        # API + SQL Server + Redis
-  Dockerfile          # Multi-stage .NET image
-  .github/workflows/  # CI pipeline
+```powershell
+python scripts/smoke.py
 ```
 
-## Design decisions and limitations
+The smoke test changes simulation state; do not run it against a live environment. The CI workflow restores, builds and tests the solution, checks JavaScript syntax and runs the Docker-based HTTP smoke test with SQL Server and Redis.
 
-- Single modular ASP.NET Core application and one ingestion writer, instead of pretending a small demo requires multiple deployed microservices. Interfaces permit separation later. Kafka, Kubernetes and real betting/settlement systems are not implemented in this version.
-- Provider matching is deterministic: competition + normalized team names + UTC kickoff date; persistent provider-ID mappings handle subsequent changes. Alias coverage is intentionally limited and date changes or same-day duplicate fixtures can require operator-managed mappings in production. Only Serie A, Premier League and Champions League are supported by the supplied real adapters.
-- Upstream providers can differ in freshness, coverage and event semantics. Validation and fallback are batch-level; missing previously live fixtures trigger failover for the same UTC day. This is not a comprehensive reconciliation engine. A day-boundary match may remain stale until an explicit refresh/backfill strategy is added. Only collected matches appear in history; there is no full historical import.
-- The last known match timeline is retained when a provider omits events; a partial timeline may replace it if the new provider returns one. Final result corrections are accepted except older timestamped updates; reopening a finished match is blocked. The score can decrease after VAR, so do not treat every decrease as corruption.
-- SQL Server holds canonical match snapshots and provider-ID mappings. Timeline events are serialized inside the snapshot JSON, not separate queryable event rows. Provider telemetry counters are in memory. `EnsureCreated` is used for easy demo startup; use migrations for schema evolution. Queries/cache currently load all collected snapshots; add database-side pagination, retention and indexing before long-running deployment.
-- Cache is best effort; storage is authoritative, and reads fall back to storage when Redis fails. API readiness distinguishes storage availability and initial data collection; upstream outages are reported separately. This project is not distributed-consensus safe and should run one API replica.
-- Docker uses a development SQL login and local network; before any public deployment add authentication/authorization, TLS, least-privilege credentials, secret management, access logs, security review, production observability and rate limits per client. Live endpoints are read-only; demo mutations are deliberately local-only by default. Do not expose them publicly.
-- Build/package versions are pinned to known compatible releases; verify and update to supported security patches before production use. External API calls, Docker, C# compilation and tests require local verification.
+### Verified locally — 10 December 2026
 
-See `docs/ARCHITECTURE.md` for the detailed implementation design and `docs/INTERVIEW.md` for how to describe it accurately in interviews.
+- Built and started all three services with Docker Compose.
+- Retrieved and processed 140 real fixtures in one API-Football ingestion cycle; dashboard reported 140 accepted and 0 rejected.
+- Observed healthy SQL Server and Redis containers and successful cached dashboard reads.
+- Forced a primary authentication failure (HTTP 403); the backup poll completed in failover mode with zero fixtures. Six previously live fixtures were retained as stale.
+- Restored the valid primary key and recreated the API container; primary ingestion returned 140 fixtures again.
+- Fixed a missing cache namespace in the test project; GitHub Actions workflow #3 passed (commit `866fa67`).
+
+The backup provider's ability to ingest and reconcile a non-empty real fixture response remains to be verified. The primary recovery check above involved a container restart; automatic recovery without a restart has not been verified against the real providers.
+
+## Development notes
+
+Two issues became apparent during live testing:
+
+**League filtering:** the direct primary API request returned 140 fixtures, but the original dashboard displayed zero. The backend was limited to three leagues. Expanding provider parsing and ingestion coverage, and deriving the league list from stored data, resolved the discrepancy.
+
+**Partial failover:** the original coverage check rejected backup responses that omitted previously live fixtures. The backup provider has narrower coverage, so the logic was updated to accept partial responses and mark uncovered snapshots stale. The change was verified against the real APIs using a deliberately invalid primary key.
+
+## Project structure
+
+```text
+src/SportsData.Api/
+  Domain/           # Canonical model, identity, validation and freshness
+  Providers/        # External API adapters and simulation
+  Infrastructure/   # SQL Server, Redis and in-memory implementations
+  Services/         # Ingestion, polling, failover and provider monitoring
+  wwwroot/          # Operations dashboard
+  Program.cs        # DI, configuration and REST endpoints
+tests/              # xUnit tests
+scripts/            # Startup and HTTP smoke test
+docs/               # Architecture notes and standalone preview
+compose.yaml        # Local multi-container environment
+Dockerfile          # Multi-stage .NET image
+.github/workflows/  # Continuous integration
+```
+
+## Limitations and next steps
+
+- This is a portfolio implementation, not a production sportsbook or a guaranteed real-time feed. Update frequency and event completeness depend on subscription and polling cadence.
+- Canonical IDs use normalized teams, competition and UTC kickoff date with persistent provider-ID mappings. Alias coverage, fixture rescheduling and cross-provider reconciliation need further work.
+- History contains collected matches, not a complete historical import. Events are stored inside snapshot JSON, and snapshot reads need database-side pagination and retention before long-running deployments.
+- Database initialization uses `EnsureCreated`; production schema changes should use migrations. Provider telemetry is in memory and the deployment assumes a single ingestion writer.
+- Public deployment would require authentication, TLS, least-privilege database credentials, secret management, client rate limits and additional load and security testing.
+- Next planned work: Kafka event streaming, SignalR notifications, match search and date navigation, richer match details and observability. These are not part of the current release.
+
+External data and branding are subject to the providers' terms. No provider credentials or live data dumps are included in the repository.
