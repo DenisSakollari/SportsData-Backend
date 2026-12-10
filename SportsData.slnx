@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/SportsData.Api/SportsData.Api.csproj" />
+  <Project Path="tests/SportsData.Tests/SportsData.Tests.csproj" />
+</Solution>

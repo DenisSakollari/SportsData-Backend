@@ -1,0 +1,24 @@
+name: Backend CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet restore SportsData.slnx
+      - run: dotnet build SportsData.slnx -c Release --no-restore
+      - run: dotnet test SportsData.slnx -c Release --no-build
+      - run: node --check src/SportsData.Api/wwwroot/app.js
+      - name: Build and smoke test with real SQL Server and Redis
+        run: |
+          cp .env.example .env
+          docker compose up --build -d
+          python3 scripts/smoke.py
+      - if: always()
+        run: docker compose logs --tail=100
+      - if: always()
+        run: docker compose down -v
