@@ -1,4 +1,5 @@
 # SportsData — football feed resilience lab
+[![Backend CI](https://github.com/DenisSakollari/SportsData-Backend/actions/workflows/ci.yml/badge.svg)](https://github.com/DenisSakollari/SportsData-Backend/actions/workflows/ci.yml)
 
 A C# / ASP.NET Core 10 portfolio project for a sports-data backend. It ingests football fixtures from API-Football and Football-Data.org, maps their formats into a canonical match model, fails over when a feed is unusable, persists snapshots in SQL Server, caches reads in Redis and exposes REST endpoints with an operations dashboard. Simulation mode works without an API subscription.
 
