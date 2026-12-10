@@ -45,11 +45,11 @@ public sealed class ApiFootballProvider(HttpClient client, IOptions<FeedOptions>
         var batch = Parse(doc.RootElement);
         if (!options.Value.EnrichEvents) return batch;
         // One extra request for up to 20 live/completed fixtures; default cadence budgets 96 calls/day maximum.
-        var ids = batch.Matches.Where(m=>Normalization.IsLive(Normalization.Status(m.Status)) || Normalization.Status(m.Status)=="FINISHED").OrderByDescending(m=>Normalization.IsLive(Normalization.Status(m.Status))).Select(m=>m.ExternalId).Where(id=>id.All(char.IsAsciiDigit) && id.Length>0).Take(20).ToArray();
-        if(ids.Length==0) return batch;
-        using var details=await JsonFeed.GetAsync(client,"fixtures?ids="+string.Join("-",ids),"x-apisports-key",options.Value.ApiFootballKey,ct);
-        var enriched=Parse(details.RootElement).Matches.ToDictionary(m=>m.ExternalId);
-        return batch with {Matches=batch.Matches.Select(m=>enriched.GetValueOrDefault(m.ExternalId)??m).ToArray()};
+        var ids = batch.Matches.Where(m => Normalization.IsLive(Normalization.Status(m.Status)) || Normalization.Status(m.Status) == "FINISHED").OrderByDescending(m => Normalization.IsLive(Normalization.Status(m.Status))).Select(m => m.ExternalId).Where(id => id.All(char.IsAsciiDigit) && id.Length > 0).Take(20).ToArray();
+        if (ids.Length == 0) return batch;
+        using var details = await JsonFeed.GetAsync(client, "fixtures?ids=" + string.Join("-", ids), "x-apisports-key", options.Value.ApiFootballKey, ct);
+        var enriched = Parse(details.RootElement).Matches.ToDictionary(m => m.ExternalId);
+        return batch with { Matches = batch.Matches.Select(m => enriched.GetValueOrDefault(m.ExternalId) ?? m).ToArray() };
     }
     private static string LeagueLabel(JsonElement league)
     {
@@ -68,7 +68,7 @@ public sealed class ApiFootballProvider(HttpClient client, IOptions<FeedOptions>
             var f = r.At("fixture"); var status = f.At("status"); var teams = r.At("teams"); var goals = r.At("goals");
             // This endpoint may omit event detail depending on coverage. Null means unavailable, not zero events.
             var events = r.At("events").ValueKind == JsonValueKind.Array ? r.Array("events").Select(e => new MatchEvent(e.At("time").Int("elapsed") ?? -1, e.At("time").Int("extra"), e.Text("type") ?? "", e.At("team").Text("name") ?? "", e.At("player").Text("name"), e.Text("detail"))).ToArray() : null;
-            return new FeedMatch(f.Id("id"), LeagueLabel(r.At("league")),  teams.At("home").Text("name") ?? "", teams.At("away").Text("name") ?? "", f.Date("date") ?? default, status.Text("short") ?? "", goals.Int("home"), goals.Int("away"), status.Int("elapsed"), events);
+            return new FeedMatch(f.Id("id"), LeagueLabel(r.At("league")), teams.At("home").Text("name") ?? "", teams.At("away").Text("name") ?? "", f.Date("date") ?? default, status.Text("short") ?? "", goals.Int("home"), goals.Int("away"), status.Int("elapsed"), events);
         }).ToArray();
         return new(matches);
     }
@@ -84,27 +84,35 @@ public sealed class FootballDataProvider(HttpClient client, IOptions<FeedOptions
     }
     private static string LeagueLabel(JsonElement competition)
     {
-        var code=competition.Text("code");
+        var code = competition.Text("code");
         return code switch
         {
-            "SA"=>"Serie A", "PL"=>"Premier League", "CL"=>"UEFA Champions League",
-            "PD"=>"Spain - La Liga", "BL1"=>"Germany - Bundesliga", "FL1"=>"France - Ligue 1",
-            "DED"=>"Netherlands - Eredivisie", "PPL"=>"Portugal - Primeira Liga",
-            "ELC"=>"England - Championship", "BSA"=>"Brazil - Serie A",
-            "WC"=>"World Cup", "EC"=>"Euro Championship", "EL"=>"UEFA Europa League",
-            _=>competition.Text("name")??code??""
+            "SA" => "Serie A",
+            "PL" => "Premier League",
+            "CL" => "UEFA Champions League",
+            "PD" => "Spain - La Liga",
+            "BL1" => "Germany - Bundesliga",
+            "FL1" => "France - Ligue 1",
+            "DED" => "Netherlands - Eredivisie",
+            "PPL" => "Portugal - Primeira Liga",
+            "ELC" => "England - Championship",
+            "BSA" => "Brazil - Serie A",
+            "WC" => "World Cup",
+            "EC" => "Euro Championship",
+            "EL" => "UEFA Europa League",
+            _ => competition.Text("name") ?? code ?? ""
         };
     }
     public static FeedBatch Parse(JsonElement root)
     {
-        if(root.At("matches").ValueKind!=JsonValueKind.Array)throw new FeedException("Football-Data.org response did not contain a match list");
+        if (root.At("matches").ValueKind != JsonValueKind.Array) throw new FeedException("Football-Data.org response did not contain a match list");
         var matches = root.Array("matches").Select(r =>
         {
             var score = r.At("score").At("fullTime");
             // Goals are partial timeline coverage; don't present them as a complete event feed.
             var events = new List<MatchEvent>();
             var hasEvents = false;
-            foreach (var (key, type) in new[]{("goals", "Goal"), ("bookings", "Card"), ("substitutions", "subst")})
+            foreach (var (key, type) in new[] { ("goals", "Goal"), ("bookings", "Card"), ("substitutions", "subst") })
             {
                 if (r.At(key).ValueKind != JsonValueKind.Array) continue;
                 hasEvents = true;

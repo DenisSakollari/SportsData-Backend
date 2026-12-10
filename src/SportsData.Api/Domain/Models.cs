@@ -49,20 +49,50 @@ public interface IMatchStore
 }
 public static class Normalization
 {
-    private static readonly Dictionary<string,string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["inter"]="Inter", ["inter milan"]="Inter", ["fc internazionale milano"]="Inter", ["internazionale"]="Inter",
-        ["internazionale milano"]="Inter", ["juventus"]="Juventus", ["juventus fc"]="Juventus",
-        ["milan"]="AC Milan", ["ac milan"]="AC Milan", ["ssc napoli"]="Napoli", ["napoli"]="Napoli",
-        ["as roma"]="Roma", ["roma"]="Roma", ["ss lazio"]="Lazio", ["lazio"]="Lazio",
-        ["atalanta bc"]="Atalanta", ["atalanta"]="Atalanta", ["acf fiorentina"]="Fiorentina", ["fiorentina"]="Fiorentina",
-        ["manchester city fc"]="Manchester City", ["manchester city"]="Manchester City",
-        ["manchester united fc"]="Manchester United", ["manchester united"]="Manchester United",
-        ["arsenal fc"]="Arsenal", ["arsenal"]="Arsenal", ["liverpool fc"]="Liverpool", ["liverpool"]="Liverpool",
-        ["chelsea fc"]="Chelsea", ["chelsea"]="Chelsea", ["tottenham hotspur fc"]="Tottenham", ["tottenham"]="Tottenham", ["tottenham hotspur"]="Tottenham",
-        ["real madrid cf"]="Real Madrid", ["real madrid"]="Real Madrid", ["fc barcelona"]="Barcelona", ["barcelona"]="Barcelona",
-        ["fc bayern munchen"]="Bayern Munich", ["bayern munich"]="Bayern Munich", ["bayern munchen"]="Bayern Munich",
-        ["paris saint germain fc"]="Paris Saint-Germain", ["paris saint germain"]="Paris Saint-Germain", ["psg"]="Paris Saint-Germain"
+        ["inter"] = "Inter",
+        ["inter milan"] = "Inter",
+        ["fc internazionale milano"] = "Inter",
+        ["internazionale"] = "Inter",
+        ["internazionale milano"] = "Inter",
+        ["juventus"] = "Juventus",
+        ["juventus fc"] = "Juventus",
+        ["milan"] = "AC Milan",
+        ["ac milan"] = "AC Milan",
+        ["ssc napoli"] = "Napoli",
+        ["napoli"] = "Napoli",
+        ["as roma"] = "Roma",
+        ["roma"] = "Roma",
+        ["ss lazio"] = "Lazio",
+        ["lazio"] = "Lazio",
+        ["atalanta bc"] = "Atalanta",
+        ["atalanta"] = "Atalanta",
+        ["acf fiorentina"] = "Fiorentina",
+        ["fiorentina"] = "Fiorentina",
+        ["manchester city fc"] = "Manchester City",
+        ["manchester city"] = "Manchester City",
+        ["manchester united fc"] = "Manchester United",
+        ["manchester united"] = "Manchester United",
+        ["arsenal fc"] = "Arsenal",
+        ["arsenal"] = "Arsenal",
+        ["liverpool fc"] = "Liverpool",
+        ["liverpool"] = "Liverpool",
+        ["chelsea fc"] = "Chelsea",
+        ["chelsea"] = "Chelsea",
+        ["tottenham hotspur fc"] = "Tottenham",
+        ["tottenham"] = "Tottenham",
+        ["tottenham hotspur"] = "Tottenham",
+        ["real madrid cf"] = "Real Madrid",
+        ["real madrid"] = "Real Madrid",
+        ["fc barcelona"] = "Barcelona",
+        ["barcelona"] = "Barcelona",
+        ["fc bayern munchen"] = "Bayern Munich",
+        ["bayern munich"] = "Bayern Munich",
+        ["bayern munchen"] = "Bayern Munich",
+        ["paris saint germain fc"] = "Paris Saint-Germain",
+        ["paris saint germain"] = "Paris Saint-Germain",
+        ["psg"] = "Paris Saint-Germain"
     };
     public static string Key(string value)
     {
@@ -78,8 +108,10 @@ public static class Normalization
         "HT" or "BT" or "PAUSED" => "HALFTIME",
         "FT" or "AET" or "PEN" or "FINISHED" or "AWD" or "AWARDED" or "WO" => "FINISHED",
         "NS" or "TBD" or "SCHEDULED" or "TIMED" => "SCHEDULED",
-        "PST" or "POSTPONED" => "POSTPONED", "CANC" or "CANCELLED" or "ABD" => "CANCELLED",
-        "SUSP" or "INT" or "SUSPENDED" => "SUSPENDED", _ => "UNKNOWN"
+        "PST" or "POSTPONED" => "POSTPONED",
+        "CANC" or "CANCELLED" or "ABD" => "CANCELLED",
+        "SUSP" or "INT" or "SUSPENDED" => "SUSPENDED",
+        _ => "UNKNOWN"
     };
     public static bool IsLive(string status) => status is "LIVE" or "HALFTIME";
     public static string MatchId(FeedMatch match, bool simulated)
@@ -103,7 +135,7 @@ public static class Normalization
         // A delayed backup can also have no source timestamp. Avoid an obvious clock regression.
         if (old is not null && old.Provider != provider && IsLive(old.Status) && (status == "SCHEDULED" ||
             (IsLive(status) && old.Minute.HasValue && m.Minute.HasValue && m.Minute < old.Minute))) return old;
-        var events = m.Events?.Select(e => e with { Team = Team(e.Team) }).Distinct().OrderBy(e=>e.Minute).ThenBy(e=>e.Extra).ToArray();
+        var events = m.Events?.Select(e => e with { Team = Team(e.Team) }).Distinct().OrderBy(e => e.Minute).ThenBy(e => e.Extra).ToArray();
         return new(id ?? MatchId(m, simulated), League(m.League), Team(m.Home), Team(m.Away), m.Kickoff.ToUniversalTime(), status,
             m.HomeScore, m.AwayScore, m.Minute, events ?? old?.Events, provider, m.ExternalId, observed,
             m.SourceUpdatedAt, events is not null ? observed : old?.EventsObservedAt, simulated);
@@ -113,6 +145,6 @@ public static class Normalization
         var age = Math.Max(0, (now - (m.SourceUpdatedAt ?? m.ObservedAt)).TotalSeconds);
         var stale = IsLive(m.Status) && (degraded || age > staleSeconds);
         var eventsStale = m.EventsObservedAt is null || (IsLive(m.Status) && (stale || (now - m.EventsObservedAt.Value).TotalSeconds > staleSeconds || m.EventsObservedAt != m.ObservedAt));
-        return new(m, stale, m.SourceUpdatedAt.HasValue, eventsStale, Math.Round(age,1));
+        return new(m, stale, m.SourceUpdatedAt.HasValue, eventsStale, Math.Round(age, 1));
     }
 }
